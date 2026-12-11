@@ -22,3 +22,10 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+# Environment files - protect database password
+.env
+.env.*
+!.env.example
+
+# Backend dependencies
+server/node_modules/

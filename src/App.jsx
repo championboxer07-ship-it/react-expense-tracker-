@@ -2,19 +2,14 @@
 import { useEffect, useMemo, useReducer, useState } from "react";
 import "./App.css";
 
-const starterTransactions = [
-  {
-    id: crypto.randomUUID(),
-    title: "Bus pass",
-    amount: 450,
-    type: "expense",
-    category: "Travel",
-    date: "2026-12-01",
-  },
-];
+const API_URL = "http://localhost:5000/api/transactions";
+
 
 function transactionReducer(state, action) {
   switch (action.type) {
+    case "SET":
+      return action.payload;
+
     case "ADD":
       return [...state, action.payload];
 
@@ -30,20 +25,13 @@ function transactionReducer(state, action) {
       return state;
   }
 }
-
 function App() {
-  const [transactions, dispatch] = useReducer(
-    transactionReducer,
-    [],
-    () => {
-      try {
-        const saved = localStorage.getItem("react-expenses");
-        return saved ? JSON.parse(saved) : starterTransactions;
-      } catch {
-        return starterTransactions;
-      }
-    }
-  );
+ const [transactions, dispatch] = useReducer(
+  transactionReducer,
+  []
+);
+
+const [loading, setLoading] = useState(true);
 
   const [form, setForm] = useState({
     title: "",
@@ -57,10 +45,36 @@ function App() {
   const [monthFilter, setMonthFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("All");
 
-  useEffect(() => {
-    localStorage.setItem("react-expenses", JSON.stringify(transactions));
-  }, [transactions]);
+ useEffect(() => {
+  async function fetchTransactions() {
+    try {
+      const response = await fetch(API_URL);
 
+      if (!response.ok) {
+        throw new Error("Failed to fetch transactions");
+      }
+
+      const data = await response.json();
+
+      dispatch({
+        type: "SET",
+        payload: data.map((item) => ({
+          ...item,
+          id: item._id,
+          date: item.date.slice(0, 10),
+          amount: Number(item.amount),
+        })),
+      });
+    } catch (error) {
+      console.error("Error loading transactions:", error);
+      alert("Unable to connect to backend. Check whether the server is running.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  fetchTransactions();
+}, []);
   const totals = useMemo(() => {
     const income = transactions
       .filter((item) => item.type === "income")
@@ -100,7 +114,7 @@ function App() {
     ...Object.values(categoryTotals)
   );
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
 
     const amount = Number(form.amount);
@@ -120,17 +134,48 @@ function App() {
       return;
     }
 
-    const transaction = {
-      ...form,
-      title: form.title.trim(),
-      amount,
-      id: editingId || crypto.randomUUID(),
-    };
+   const transaction = {
+  title: form.title.trim(),
+  amount,
+  type: form.type,
+  category: form.category,
+  date: form.date,
+};
 
-    dispatch({
-      type: editingId ? "EDIT" : "ADD",
-      payload: transaction,
-    });
+try {
+  const response = await fetch(
+    editingId ? `${API_URL}/${editingId}` : API_URL,
+    {
+      method: editingId ? "PUT" : "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(transaction),
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error("Failed to save transaction");
+  }
+
+  const data = await response.json();
+
+  const savedTransaction = {
+    ...data,
+    id: data._id,
+    date: data.date.slice(0, 10),
+    amount: Number(data.amount),
+  };
+
+  dispatch({
+    type: editingId ? "EDIT" : "ADD",
+    payload: savedTransaction,
+  });
+} catch (error) {
+  console.error(error);
+  alert("Unable to save transaction. Please check your backend.");
+  return;
+}
 
     setForm({
       title: "",
@@ -155,14 +200,31 @@ function App() {
     setEditingId(item.id);
   }
 
-  function handleDelete(id) {
-    if (window.confirm("Delete this transaction?")) {
+  async function handleDelete(id) {
+  if (window.confirm("Delete this transaction?")) {
+    try {
+      const response = await fetch(`${API_URL}/${id}`, {
+        method: "DELETE",
+      });
+
+      if (!response.ok) {
+        throw new Error("Failed to delete transaction");
+      }
+
       dispatch({ type: "DELETE", payload: id });
+    } catch (error) {
+      console.error(error);
+      alert("Unable to delete transaction.");
     }
   }
+}
 
   return (
     <main className="app">
+      {loading ? (
+  <p className="empty">Loading transactions...</p>
+) : (
+  <>
       <header className="header">
         <h1>Expense Tracker</h1>
         <p>Manage your income and expenses easily.</p>
@@ -356,7 +418,9 @@ function App() {
           ))
         )}
       </section>
-    </main>
+      </>
+)}
+</main>
   );
 }
 
